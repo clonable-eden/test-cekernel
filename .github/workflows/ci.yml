@@ -26,8 +26,10 @@ jobs:
             dev.mk
             Makefile
             .github/workflows/**
-            templates/**
-            static/**
+            build.rs
+            database/**
+            resources/**
+            .env.example
             rust-toolchain.toml
 
   check:
