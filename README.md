@@ -1,6 +1,6 @@
 # test-cekernel
 
-[cekernel](https://github.com/clonable-eden/cekernel) の実証テスト用リポジトリ。Rust + Axum による HTMX フロントエンド付き TODO Web アプリ。
+[cekernel](https://github.com/clonable-eden/cekernel) の実証テスト用リポジトリ。Rust + [Laravel for Rust](https://laravel.com/rust) による HTMX フロントエンド付き TODO Web アプリ。
 
 ## Setup
 
@@ -9,8 +9,11 @@
 ```bash
 make setup   # pnpm install (devcontainer CLI)
 make up      # devcontainer 起動
-make run     # サーバー起動 (http://localhost:3000)
+make run     # マイグレーション実行 → サーバー起動
+make port    # サーバーのホスト側ポートを表示
 ```
+
+`make run` は `.env` が無ければ `.env.example` から作る。`.env` が無いまま起動すると `APP_ENV=production` 扱いになり、`APP_URL` 以外の Host へのリクエストが `400` になる。
 
 ## Make Targets
 
@@ -50,20 +53,30 @@ TDD アプローチで開発する。
 
 ```
 src/
-  main.rs        — エントリポイント（DB接続・サーバー起動・tracing初期化）
-  lib.rs         — ルーター・DB初期化・re-exports
-  models.rs      — データモデル (Todo, CreateTodo, UpdateTodo, CreateTodoForm)
-  handlers.rs    — CRUD + HTMX ハンドラ
-  errors.rs      — エラー型 (AppError, ErrorResponse)
-templates/
-  index.html     — メインページテンプレート (Askama)
-  todo_item.html — TODO アイテム部分テンプレート
-  todo_list.html — TODO リスト部分テンプレート
+  main.rs               — エントリポイント（引数なしでサーバー起動、`migrate` 等でコンソールコマンド）
+  lib.rs                — モジュール宣言
+  app.rs                — アプリケーション構成（マイグレーション・ルート登録）
+  testing.rs            — テスト用アプリケーション（`#[laravel::test]` が使う）
+  errors.rs             — エラー型 (AppError, ErrorResponse)
+  config/database.rs    — DB 接続設定（既定は SQLite `todos.db`）
+  models/todo.rs        — Todo モデル
+  routes/api.rs         — REST API と /health のルート
+  routes/web.rs         — HTMX 画面のルート
+  http/handlers/
+    todos.rs            — REST API ハンドラ
+    todo_list.rs        — HTMX 画面ハンドラ
+    health.rs           — ヘルスチェック
+database/migrations/    — マイグレーション
+resources/views/todos/
+  index.html            — メインページ（`todos` ブロックをリストの fragment として返す）
+  item.html             — TODO アイテム部分 view
 tests/
-  api.rs         — インテグレーションテスト（REST API・HTML・エラー応答・tracing）
-dev.mk           — 開発用 Makefile インクルード
-renovate.json    — Renovate 設定（依存自動更新）
-rust-toolchain.toml — Rust ツールチェーン指定
+  api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
+  tracing.rs            — tracing 出力検証
+.env.example            — 開発用の環境変数（`.env` の雛形）
+dev.mk                  — 開発用 Makefile インクルード
+renovate.json           — Renovate 設定（依存自動更新）
+rust-toolchain.toml     — Rust ツールチェーン指定
 ```
 
 ## License

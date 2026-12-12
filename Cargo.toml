@@ -2,18 +2,18 @@
 name = "test-cekernel"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.99"
+
+# Laravel for Rust and #[laravel::test] import the application under this name.
+[lib]
+name = "app"
 
 [dependencies]
-askama = "0.16"
-axum = "0.8"
+laravel-rust = { version = "0.3", default-features = false, features = ["minijinja", "database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
-tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.7", features = ["fs", "trace"] }
 tracing = "0.1"
-tracing-subscriber = "0.3"
 
 [dev-dependencies]
-http-body-util = "0.1"
-tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["time"] }
+tracing-subscriber = "0.3"

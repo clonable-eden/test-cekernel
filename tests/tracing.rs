@@ -1,15 +1,11 @@
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use sqlx::SqlitePool;
-use std::sync::{Arc as StdArc, Mutex};
-use tower::ServiceExt;
-use tracing_subscriber::layer::SubscriberExt;
+use std::sync::{Arc, Mutex};
 
-use test_cekernel::{app, setup_db};
+use laravel::testing::prelude::*;
+use tracing_subscriber::layer::SubscriberExt;
 
 /// A tracing layer that records event messages to a shared buffer.
 struct EventCapture {
-    buf: StdArc<Mutex<Vec<String>>>,
+    buf: Arc<Mutex<Vec<String>>>,
 }
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for EventCapture {
@@ -35,42 +31,38 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for EventCapture {
     }
 }
 
-#[tokio::test]
-async fn test_db_error_is_logged() {
-    let log_buf: StdArc<Mutex<Vec<String>>> = StdArc::new(Mutex::new(Vec::new()));
-    let subscriber = tracing_subscriber::registry().with(EventCapture {
-        buf: log_buf.clone(),
-    });
-    let _guard = tracing::subscriber::set_default(subscriber);
+fn capture_events() -> (Arc<Mutex<Vec<String>>>, tracing::subscriber::DefaultGuard) {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::registry().with(EventCapture { buf: buf.clone() });
+    let guard = tracing::subscriber::set_default(subscriber);
+    (buf, guard)
+}
 
-    // Use a pool that will fail on query (closed pool)
-    let pool = SqlitePool::connect("sqlite::memory:")
-        .await
-        .expect("Failed to connect");
-    setup_db(&pool).await;
-    let router = app(pool.clone());
+#[laravel::test(app = app::testing::with_unreachable_database)]
+async fn test_db_error_is_logged(app: Application) {
+    let (log_buf, _guard) = capture_events();
 
-    // Close the pool to force DB errors
-    pool.close().await;
+    app.get("/todos").await.assert_status(500);
 
-    let res = router
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/todos")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
-
-    // Verify that the error was logged via tracing
     let logs = log_buf.lock().unwrap();
     assert!(
         logs.iter()
             .any(|l| l.contains("ERROR") && l.contains("Failed to fetch todos")),
         "Expected ERROR log containing 'Failed to fetch todos', got: {:?}",
+        *logs
+    );
+}
+
+#[laravel::test]
+async fn test_request_is_logged(app: Application) {
+    let (log_buf, _guard) = capture_events();
+
+    app.get("/todos").await.assert_ok();
+
+    let logs = log_buf.lock().unwrap();
+    assert!(
+        logs.iter().any(|l| l.contains("GET /todos 200")),
+        "Expected a request log for 'GET /todos 200', got: {:?}",
         *logs
     );
 }
