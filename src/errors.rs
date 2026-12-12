@@ -1,9 +1,6 @@
-use axum::{
-    Json,
-    extract::rejection::JsonRejection,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
+use std::fmt::Display;
+
+use laravel::prelude::*;
 use serde::Serialize;
 
 /// JSON error response body: `{ "error": "message" }`.
@@ -24,24 +21,34 @@ pub enum AppError {
     Internal(String),
 }
 
+impl AppError {
+    pub fn not_found() -> Self {
+        Self::NotFound("not found".to_string())
+    }
+
+    pub fn bad_request(error: impl Display) -> Self {
+        Self::BadRequest(error.to_string())
+    }
+
+    /// Logs the failure with `message` and hides its detail from the client.
+    pub fn internal<E: Display>(message: &'static str) -> impl FnOnce(E) -> Self {
+        move |error| {
+            tracing::error!(error = %error, "{message}");
+            Self::Internal(error.to_string())
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        // NOTE: 500 errors are logged at the call site (handlers) with full context.
-        // into_response only builds the HTTP response — no duplicate logging here.
         let (status, message) = match self {
-            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
-            AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
+            AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
+            AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             AppError::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal server error".to_string(),
             ),
         };
         (status, Json(ErrorResponse { error: message })).into_response()
-    }
-}
-
-impl From<JsonRejection> for AppError {
-    fn from(rejection: JsonRejection) -> Self {
-        AppError::BadRequest(rejection.body_text())
     }
 }
