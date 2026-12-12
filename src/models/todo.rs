@@ -35,9 +35,6 @@ impl Todo {
     }
 }
 
-fn sqlite_datetime<S: Serializer>(
-    timestamp: &Timestamp,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
+fn sqlite_datetime<S: Serializer>(timestamp: &Timestamp, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(&timestamp.strftime("%Y-%m-%d %H:%M:%S"))
 }
