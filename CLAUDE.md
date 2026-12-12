@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-cekernelの実証テスト用リポジトリ。Rust + Axum による HTMX フロントエンド付き TODO Web アプリ。
+cekernelの実証テスト用リポジトリ。Rust + [Laravel for Rust](https://laravel.com/rust)（`laravel-rust` crate）による HTMX フロントエンド付き TODO Web アプリ。
 
 ## Development Environment
 
@@ -22,7 +22,8 @@ make check     # fmt → lint → test 一括実行
 make ci        # CI 再現 (fmt --check → clippy → test → build --release)
 make test      # コンテナ内で cargo test
 make build     # コンテナ内で cargo build
-make run       # サーバーをバックグラウンドで起動
+make migrate   # コンテナ内でマイグレーション実行
+make run       # マイグレーション実行 → サーバーをバックグラウンドで起動
 make stop      # 実行中のサーバーを停止
 make clean     # ビルド成果物を削除
 make port      # サーバーのホスト側ポートを表示
@@ -51,16 +52,19 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 
 ## Architecture
 
-- **Framework**: Axum 0.8（軽量Web）+ SQLite（sqlx async）+ Askama（テンプレート）
-- **エントリポイント**: `src/main.rs` — DB接続・サーバー起動・tracing初期化（`PORT` 環境変数でポート指定可）
-- **ルーター・DB初期化**: `src/lib.rs` — `app()`, `setup_db()`, re-exports
-- **モデル**: `src/models.rs` — `Todo`, `CreateTodo`, `UpdateTodo`, `CreateTodoForm`
-- **ハンドラ**: `src/handlers.rs` — REST API + HTMX ハンドラ
-- **エラー**: `src/errors.rs` — `AppError`（NotFound/BadRequest/Internal）, `ErrorResponse`
-- **テンプレート**: `templates/` — Askama テンプレート（`index.html`, `todo_item.html`, `todo_list.html`）
-- **DB**: SQLite ファイル (`todos.db`)。コンテナ内でのみ存在し、gitignore済み。マイグレーションは `setup_db()` でアプリ起動時に実行
-- **トレーシング**: `tracing` + `tower-http` TraceLayer でリクエストログを出力
-- **テスト**: `tests/api.rs` — インテグレーションテスト（REST API・HTMLレスポンス・エラー応答）。`tests/tracing.rs` — tracing出力検証。tracing の callsite interest はプロセス全体で共有されるため、subscriber を設定するテストは `tests/api.rs` に混ぜず別テストバイナリに置く。いずれも `sqlite::memory:` を使うためDBファイル不要
+- **Framework**: Laravel for Rust 0.3（`laravel-rust`、Axum / Tokio 上のフルスタックフレームワーク、beta）+ SQLite + Jinja view。`default-features = false` で Inertia / Vite を外しているため、アプリのビルドに Node.js は不要。`laravel` CLI も使わない（コンソールコマンドは `cargo run -- <command>`）
+- **ライブラリ名**: `[lib] name = "app"`。フレームワークと `#[laravel::test]` がこの名前で import するので変えない（バイナリ名は `test-cekernel`）
+- **エントリポイント**: `src/main.rs` — `app::configure().run()`。引数なしでサーバー起動、`migrate` などを渡すとコンソールコマンドを実行
+- **アプリケーション構成**: `src/app.rs` — `configure()` でマイグレーションとルートを登録。ルートは `routing.routes()` で登録し、`web` / `api` グループを使わない（セッション・CSRF・`/api` プレフィックスなしのステートレス構成）
+- **ルート**: `src/routes/api.rs`（REST API・`/health`）, `src/routes/web.rs`（HTMX 画面）
+- **ハンドラ**: `src/http/handlers/` — `todos.rs`（REST API）, `todo_list.rs`（HTMX 画面）, `health.rs`
+- **モデル**: `src/models/todo.rs` — `#[model] Todo`。`created_at` / `updated_at` は `Timestamp` で持ち、JSON では `YYYY-MM-DD HH:MM:SS` に整形する
+- **エラー**: `src/errors.rs` — `AppError`（NotFound/BadRequest/Internal）, `ErrorResponse`。ハンドラは `Result<T, AppError>` を返し、`{"error": "..."}` で応答する
+- **View**: `resources/views/todos/` — Jinja テンプレート（`index.html`, `item.html`）。実行時にファイルから読むので、バイナリと一緒に配置する
+- **DB**: SQLite ファイル (`todos.db`)。コンテナ内でのみ存在し、gitignore済み。接続設定は `src/config/database.rs`、スキーマは `database/migrations/`。マイグレーションは `make migrate`（`make run` が先に実行する）
+- **環境変数**: `.env`（gitignore済み、`dev.mk` が `.env.example` から作る）。`.env` が無いと `APP_ENV=production` 扱いになり、`APP_URL` 以外の Host へのリクエストが `400` になる。ポートは `SERVER_PORT`（`make run PORT=...` で指定可）
+- **トレーシング**: フレームワークが `tracing` でリクエストログ（`laravel::request`、`local` 環境では info）を出力する。ハンドラの 500 エラーは `AppError::internal` が `tracing::error!` で記録する
+- **テスト**: `tests/api.rs` — インテグレーションテスト（REST API・HTMLレスポンス・エラー応答）。`tests/tracing.rs` — tracing出力検証。tracing の callsite interest はプロセス全体で共有されるため、subscriber を設定するテストは `tests/api.rs` に混ぜず別テストバイナリに置く。いずれも `sqlite::memory:` を使うためDBファイル不要（`src/testing.rs`）。テストごとに DB が分離されるが、auto-increment の値はテスト間で保証されないので固定の id を assert しない
 - **CI**: GitHub Actions（`ci.yml`）— path-filtering（`changes` ジョブ）→ fmt → clippy → test → build → `cargo-audit`（`gate` ジョブで集約）。`verify-lockfile.yml` が `gh actions-lock --verify` で `actions.lock` を検証する
 - **Actions lockfile**: `.github/workflows/actions.lock` に全 action の commit を固定（`uses:` はタグ参照）。`uses:` を変更したら `gh actions-lock` で再生成し一緒にコミットする。Renovate は action 更新時に lockfile を自動再生成する。`verify-lockfile.yml` の `gh-actions-lock` extension バージョン（`--pin`）は `renovate.json` の regex custom manager で追従し、automerge 対象外（手動確認してマージ）
 
@@ -88,6 +92,8 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 ## Conventions
 
 - TDDアプローチ: テストを `tests/api.rs` に追加してから実装
-- 状態管理は `Arc<SqlitePool>` を Axum の `State` extractor で共有
-- テストは `tower::ServiceExt::oneshot` でルーターに直接リクエストを送る（HTTPサーバー不要）
-- 依存: `askama`（テンプレート）, `tracing` / `tracing-subscriber`（構造化ログ）, `tower-http`（TraceLayer, ServeDir）
+- フレームワークの API は推測せず、crate 同梱のドキュメント（コンテナ内の `$CARGO_HOME/registry/src/*/laravel-rust-<version>/docs/*.md`）を確認する
+- DB アクセスはモデル（`Todo::query()`, `create!`, `update!`）経由。状態の共有（`State` extractor）は不要
+- REST API の JSON body は `Bytes` で受けて自前で parse する（`Request` で受けるとフレームワークが HTML の 400 を返すため）
+- テストは `#[laravel::test]` + `laravel::testing::prelude::*` の test client（`app.get(...)`, `app.post(...)`）でルーターに直接リクエストを送る（HTTPサーバー不要）。DB 障害のテストは `#[laravel::test(app = app::testing::with_unreachable_database)]`
+- スキーマ変更は `database/migrations/` に新しいファイルを追加する（実行済みのマイグレーションは書き換えない）
