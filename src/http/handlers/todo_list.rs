@@ -1,4 +1,5 @@
-use laravel::model::{create, update};
+use laravel::db::{self, values};
+use laravel::model::create;
 use laravel::prelude::*;
 use laravel::view::View;
 
@@ -29,15 +30,17 @@ pub async fn store(request: Request) -> Result<View, AppError> {
 }
 
 pub async fn toggle(Params(id): Params<i64>) -> Result<View, AppError> {
-    let mut todo = Todo::lookup(id).await?;
-    let completed = !todo.completed;
+    let updated = Todo::query()
+        .filter(Todo::id.eq(id))
+        .update_values(values! { completed: db::raw!("NOT completed") })
+        .await
+        .map_err(AppError::internal("Failed to toggle todo"))?;
 
-    update!(todo {
-        completed,
-        updated_at: laravel::now()
-    })
-    .await
-    .map_err(AppError::internal("Failed to toggle todo"))?;
+    if updated == 0 {
+        return Err(AppError::not_found());
+    }
+
+    let todo = Todo::lookup(id).await?;
 
     Ok(view("todos.item", data! { todo }))
 }
