@@ -42,6 +42,8 @@ make port    # サーバーのホスト側ポートを表示
 | PATCH | /todos/{id} | 更新 (`{"title": "...", "content": "...", "completed": true}`) |
 | DELETE | /todos/{id} | 削除 |
 
+`POST /todos` / `PATCH /todos/{id}` は `Content-Type: application/json`（`; charset=utf-8` などのパラメータ付きも可）が必要。ヘッダーが無い、または別の値の場合は `400 {"error": "..."}` を返す。
+
 ## Development
 
 TDD アプローチで開発する。
@@ -76,7 +78,7 @@ resources/views/todos/
   item.html             — TODO アイテム部分 view
 tests/
   api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
-  tracing.rs            — tracing 出力検証
+  tracing.rs            — tracing 出力検証（subscriber を設定するため別テストバイナリ）
 .env.example            — 開発用の環境変数（`.env` の雛形）
 dev.mk                  — 開発用 Makefile インクルード
 renovate.json           — Renovate 設定（依存自動更新）
