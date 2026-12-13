@@ -332,6 +332,22 @@ async fn test_toggle_todo_html(app: Application) {
 }
 
 #[laravel::test]
+async fn test_concurrent_toggles_are_not_lost(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Toggle me twice"}"#).await;
+    let uri = format!("/todos/{}/toggle", todo.id);
+
+    let (first, second) = tokio::join!(app.post(uri.clone()), app.post(uri));
+    first.assert_ok();
+    second.assert_ok();
+
+    let todos = list_todos(&app).await;
+    assert!(
+        !todos[0].completed,
+        "Two toggles should bring the todo back to not completed"
+    );
+}
+
+#[laravel::test]
 async fn test_toggle_nonexistent_todo_html(app: Application) {
     let res = app.post("/todos/999/toggle").await;
     res.assert_not_found();
