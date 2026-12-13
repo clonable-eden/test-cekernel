@@ -89,12 +89,14 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 | PATCH | /todos/{id} | 更新 (`{"title": "...", "content": "...", "completed": true}`) |
 | DELETE | /todos/{id} | 削除 |
 
+`POST /todos` / `PATCH /todos/{id}` は `Content-Type: application/json`（`; charset=utf-8` などのパラメータ付きも可）が必要。ヘッダーが無い、または別の値の場合は `400 {"error": "..."}` を返す。
+
 ## Conventions
 
 - TDDアプローチ: テストを `tests/api.rs` に追加してから実装
 - フレームワークの API は推測せず、crate 同梱のドキュメント（コンテナ内の `$CARGO_HOME/registry/src/*/laravel-rust-<version>/docs/*.md`）を確認する
 - DB アクセスはモデル（`Todo::query()`, `create!`, `update!`）経由。状態の共有（`State` extractor）は不要
-- REST API の JSON body は `Bytes` で受けて自前で parse する（`Request` で受けるとフレームワークが HTML の 400 を返すため）
+- REST API の JSON body は `Bytes` で受けて自前で parse する（`Request` で受けるとフレームワークが HTML の 400 を返すため）。`Content-Type` の確認も `parse_json` で行う
 - テストは `#[laravel::test]` + `laravel::testing::prelude::*` の test client（`app.get(...)`, `app.post(...)`）でルーターに直接リクエストを送る（HTTPサーバー不要）。DB 障害のテストは `#[laravel::test(app = app::testing::with_unreachable_database)]`
 - スキーマ変更は `database/migrations/` に新しいファイルを追加する（実行済みのマイグレーションは書き換えない）
 - テストは `make test` で実行します
