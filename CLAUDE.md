@@ -100,3 +100,5 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 - テストは `#[laravel::test]` + `laravel::testing::prelude::*` の test client（`app.get(...)`, `app.post(...)`）でルーターに直接リクエストを送る（HTTPサーバー不要）。DB 障害のテストは `#[laravel::test(app = app::testing::with_unreachable_database)]`
 - スキーマ変更は `database/migrations/` に新しいファイルを追加する（実行済みのマイグレーションは書き換えない）
 - テストは `make test` で実行します
+- ファイル編集は Edit / Write ツールで行う。Bash の heredoc・`python3` / `sed -i` などのスクリプトでファイルを書き換えない
+- `Makefile` / `dev.mk` のレシピ行はタブで始まる。Edit ツールの old_string / new_string にもタブをそのまま含める
