@@ -81,6 +81,8 @@ renovate.json           — Renovate 設定（依存自動更新）
 rust-toolchain.toml     — Rust ツールチェーン指定
 ```
 
+> このリポジトリは cekernel の検証にも使われています。
+
 ## License
 
 Licensed under either of
