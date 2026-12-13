@@ -1,241 +1,136 @@
-use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use http_body_util::BodyExt;
-use sqlx::SqlitePool;
-use tower::ServiceExt;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
-use test_cekernel::{Todo, app, setup_db};
-
-/// Helper to parse an error response body as `{ "error": "..." }`.
-async fn body_error(response: axum::response::Response) -> String {
-    let body: serde_json::Value = body_json(response).await;
-    body["error"].as_str().unwrap().to_string()
+#[derive(Debug, Deserialize)]
+struct Todo {
+    id: i64,
+    title: String,
+    content: String,
+    completed: bool,
+    created_at: String,
+    updated_at: String,
 }
 
-async fn test_app() -> Router {
-    let pool = SqlitePool::connect("sqlite::memory:")
+fn body_json<T: DeserializeOwned>(response: &TestResponse) -> T {
+    serde_json::from_str(&response.text()).unwrap()
+}
+
+fn body_error(response: &TestResponse) -> String {
+    response.json()["error"].as_str().unwrap().to_string()
+}
+
+async fn post_json(app: &Application, uri: &str, body: &str) -> TestResponse {
+    app.post(uri)
+        .header("content-type", "application/json")
+        .body(body.to_string())
         .await
-        .expect("Failed to connect to in-memory database");
-    setup_db(&pool).await;
-    app(pool)
 }
 
-async fn body_json<T: serde::de::DeserializeOwned>(response: axum::response::Response) -> T {
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    serde_json::from_slice(&body).unwrap()
-}
-
-async fn body_string(response: axum::response::Response) -> String {
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    String::from_utf8(body.to_vec()).unwrap()
-}
-
-fn json_request(method: Method, uri: &str, body: Option<&str>) -> Request<Body> {
-    let mut builder = Request::builder().method(method).uri(uri);
-    if body.is_some() {
-        builder = builder.header("content-type", "application/json");
-    }
-    builder
-        .body(Body::from(body.unwrap_or("").to_string()))
-        .unwrap()
-}
-
-#[tokio::test]
-async fn test_list_empty() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(Method::GET, "/todos", None))
+async fn patch_json(app: &Application, uri: &str, body: &str) -> TestResponse {
+    app.patch(uri)
+        .header("content-type", "application/json")
+        .body(body.to_string())
         .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let todos: Vec<Todo> = body_json(res).await;
-    assert!(todos.is_empty());
 }
 
-#[tokio::test]
-async fn test_create() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Buy milk"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let todo: Todo = body_json(res).await;
+async fn create_todo(app: &Application, body: &str) -> Todo {
+    let res = post_json(app, "/todos", body).await;
+    res.assert_status(201);
+    body_json(&res)
+}
+
+async fn list_todos(app: &Application) -> Vec<Todo> {
+    let res = app.get("/todos").await;
+    res.assert_ok();
+    body_json(&res)
+}
+
+#[laravel::test]
+async fn test_list_empty(app: Application) {
+    assert!(list_todos(&app).await.is_empty());
+}
+
+#[laravel::test]
+async fn test_create(app: Application) {
+    let res = post_json(&app, "/todos", r#"{"title":"Buy milk"}"#).await;
+    res.assert_status(201);
+    let todo: Todo = body_json(&res);
     assert_eq!(todo.title, "Buy milk");
     assert!(!todo.completed);
-    assert_eq!(todo.id, 1);
+    assert!(todo.id > 0);
 }
 
-#[tokio::test]
-async fn test_create_and_list() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_create_and_list(app: Application) {
+    create_todo(&app, r#"{"title":"Task 1"}"#).await;
+    create_todo(&app, r#"{"title":"Task 2"}"#).await;
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Task 1"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Task 2"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-
-    let res = app
-        .oneshot(json_request(Method::GET, "/todos", None))
-        .await
-        .unwrap();
-    let todos: Vec<Todo> = body_json(res).await;
+    let todos = list_todos(&app).await;
     assert_eq!(todos.len(), 2);
     assert_eq!(todos[0].title, "Task 1");
     assert_eq!(todos[1].title, "Task 2");
 }
 
-#[tokio::test]
-async fn test_update_title() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_update_title(app: Application) {
+    let created = create_todo(&app, r#"{"title":"Original"}"#).await;
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Original"}"#),
-        ))
-        .await
-        .unwrap();
-    let created: Todo = body_json(res).await;
-
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            &format!("/todos/{}", created.id),
-            Some(r#"{"title":"Updated"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let updated: Todo = body_json(res).await;
+    let res = patch_json(
+        &app,
+        &format!("/todos/{}", created.id),
+        r#"{"title":"Updated"}"#,
+    )
+    .await;
+    res.assert_ok();
+    let updated: Todo = body_json(&res);
     assert_eq!(updated.title, "Updated");
     assert!(!updated.completed);
 }
 
-#[tokio::test]
-async fn test_complete_todo() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_complete_todo(app: Application) {
+    let created = create_todo(&app, r#"{"title":"Do stuff"}"#).await;
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Do stuff"}"#),
-        ))
-        .await
-        .unwrap();
-    let created: Todo = body_json(res).await;
-
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            &format!("/todos/{}", created.id),
-            Some(r#"{"completed":true}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let updated: Todo = body_json(res).await;
+    let res = patch_json(
+        &app,
+        &format!("/todos/{}", created.id),
+        r#"{"completed":true}"#,
+    )
+    .await;
+    res.assert_ok();
+    let updated: Todo = body_json(&res);
     assert!(updated.completed);
     assert_eq!(updated.title, "Do stuff");
 }
 
-#[tokio::test]
-async fn test_delete() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_delete(app: Application) {
+    let created = create_todo(&app, r#"{"title":"Delete me"}"#).await;
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Delete me"}"#),
-        ))
-        .await
-        .unwrap();
-    let created: Todo = body_json(res).await;
+    let res = app.delete(format!("/todos/{}", created.id)).await;
+    res.assert_status(204);
+    assert!(res.text().is_empty());
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::DELETE,
-            &format!("/todos/{}", created.id),
-            None,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
-
-    let res = app
-        .oneshot(json_request(Method::GET, "/todos", None))
-        .await
-        .unwrap();
-    let todos: Vec<Todo> = body_json(res).await;
-    assert!(todos.is_empty());
+    assert!(list_todos(&app).await.is_empty());
 }
 
-#[tokio::test]
-async fn test_update_nonexistent() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            "/todos/999",
-            Some(r#"{"title":"Nope"}"#),
-        ))
+#[laravel::test]
+async fn test_update_nonexistent(app: Application) {
+    patch_json(&app, "/todos/999", r#"{"title":"Nope"}"#)
         .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        .assert_not_found();
 }
 
-#[tokio::test]
-async fn test_delete_nonexistent() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(Method::DELETE, "/todos/999", None))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+#[laravel::test]
+async fn test_delete_nonexistent(app: Application) {
+    app.delete("/todos/999").await.assert_not_found();
 }
 
-#[tokio::test]
-async fn test_timestamps_present_on_create() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Timestamp test"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let todo: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_timestamps_present_on_create(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Timestamp test"}"#).await;
     assert!(
         !todo.created_at.is_empty(),
         "created_at should not be empty"
@@ -246,131 +141,117 @@ async fn test_timestamps_present_on_create() {
     );
 }
 
-#[tokio::test]
-async fn test_updated_at_changes_on_update() {
+#[laravel::test]
+async fn test_timestamps_keep_sqlite_datetime_format(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Timestamp format"}"#).await;
+
+    for timestamp in [&todo.created_at, &todo.updated_at] {
+        let shape: String = timestamp
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '9' } else { c })
+            .collect();
+        assert_eq!(
+            shape, "9999-99-99 99:99:99",
+            "timestamp should look like `YYYY-MM-DD HH:MM:SS`, got {timestamp}"
+        );
+    }
+}
+
+#[laravel::test]
+async fn test_updated_at_changes_on_update(app: Application) {
     use tokio::time::{Duration, sleep};
 
-    let app = test_app().await;
+    let created = create_todo(&app, r#"{"title":"Watch timestamps"}"#).await;
 
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Watch timestamps"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let created: Todo = body_json(res).await;
-
-    // SQLite CURRENT_TIMESTAMP has 1-second resolution; wait to ensure updated_at changes
     sleep(Duration::from_secs(1)).await;
 
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            &format!("/todos/{}", created.id),
-            Some(r#"{"title":"Updated title"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let updated: Todo = body_json(res).await;
+    let res = patch_json(
+        &app,
+        &format!("/todos/{}", created.id),
+        r#"{"title":"Updated title"}"#,
+    )
+    .await;
+    res.assert_ok();
+    let updated: Todo = body_json(&res);
 
     assert_eq!(
         updated.created_at, created.created_at,
         "created_at should not change"
     );
     assert!(
-        updated.updated_at >= created.updated_at,
-        "updated_at should be >= original"
+        updated.updated_at > created.updated_at,
+        "updated_at should be later than the original"
     );
 }
 
-#[tokio::test]
-async fn test_create_with_content() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"With content","content":"Detailed description"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let todo: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_create_with_content(app: Application) {
+    let todo = create_todo(
+        &app,
+        r#"{"title":"With content","content":"Detailed description"}"#,
+    )
+    .await;
     assert_eq!(todo.title, "With content");
     assert_eq!(todo.content, "Detailed description");
 }
 
-#[tokio::test]
-async fn test_create_without_content_defaults_to_empty() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"No content"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let todo: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_create_without_content_defaults_to_empty(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"No content"}"#).await;
     assert_eq!(todo.title, "No content");
     assert_eq!(todo.content, "");
 }
 
-#[tokio::test]
-async fn test_update_content() {
-    let app = test_app().await;
-
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Update me","content":"Original content"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let created: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_update_content(app: Application) {
+    let created = create_todo(
+        &app,
+        r#"{"title":"Update me","content":"Original content"}"#,
+    )
+    .await;
     assert_eq!(created.content, "Original content");
 
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            &format!("/todos/{}", created.id),
-            Some(r#"{"content":"Updated content"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let updated: Todo = body_json(res).await;
+    let res = patch_json(
+        &app,
+        &format!("/todos/{}", created.id),
+        r#"{"content":"Updated content"}"#,
+    )
+    .await;
+    res.assert_ok();
+    let updated: Todo = body_json(&res);
     assert_eq!(updated.content, "Updated content");
     assert_eq!(updated.title, "Update me");
 }
 
+// ---- Health Check Tests ----
+
+#[laravel::test]
+async fn test_health_returns_ok(app: Application) {
+    let res = app.get("/health").await;
+    res.assert_ok();
+    assert_eq!(res.json(), json!({ "status": "ok" }));
+}
+
+#[laravel::test(app = app::testing::with_unreachable_database)]
+async fn test_health_returns_503_when_db_is_down(app: Application) {
+    let res = app.get("/health").await;
+    res.assert_status(503);
+    let body = res.json();
+    assert_eq!(body["status"], "unhealthy");
+    assert!(
+        !body["error"].as_str().unwrap().is_empty(),
+        "Error detail should not be empty"
+    );
+}
+
 // ---- HTML Frontend Tests ----
 
-#[tokio::test]
-async fn test_index_returns_html() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let content_type = res
-        .headers()
-        .get("content-type")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    let body = body_string(res).await;
+#[laravel::test]
+async fn test_index_returns_html(app: Application) {
+    let res = app.get("/").await;
+    res.assert_ok();
+    let content_type = res.header("content-type").unwrap().to_string();
+    let body = res.text();
     assert!(
         content_type.contains("text/html"),
         "Expected text/html, got {content_type}"
@@ -386,87 +267,60 @@ async fn test_index_returns_html() {
     );
 }
 
-#[tokio::test]
-async fn test_index_shows_existing_todos() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_index_shows_existing_todos(app: Application) {
+    create_todo(&app, r#"{"title":"Visible todo"}"#).await;
 
-    // Create a todo via JSON API
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Visible todo"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-
-    // GET / should show the todo
-    let res = app
-        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body = body_string(res).await;
+    let res = app.get("/").await;
+    res.assert_ok();
     assert!(
-        body.contains("Visible todo"),
+        res.text().contains("Visible todo"),
         "Index page should show existing todos"
     );
 }
 
-#[tokio::test]
-async fn test_create_todo_html() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_index_escapes_todo_titles(app: Application) {
+    create_todo(&app, r#"{"title":"<script>alert(1)</script>"}"#).await;
+
+    let body = app.get("/").await.text();
+    assert!(
+        body.contains("&lt;script&gt;"),
+        "Todo titles should be HTML-escaped"
+    );
+    assert!(
+        !body.contains("<script>alert(1)</script>"),
+        "Todo titles should not be rendered as markup"
+    );
+}
+
+#[laravel::test]
+async fn test_create_todo_html(app: Application) {
     let res = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("title=New+html+todo"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body = body_string(res).await;
+        .post("/")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("title=New+html+todo")
+        .await;
+    res.assert_ok();
+    let body = res.text();
     assert!(
         body.contains("New html todo"),
         "Response should contain the created todo"
     );
+    assert!(
+        !body.contains("<html"),
+        "Response should be the list fragment, not the whole page"
+    );
 }
 
-#[tokio::test]
-async fn test_toggle_todo_html() {
-    let app = test_app().await;
-
-    // Create todo via JSON API
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Toggle me"}"#),
-        ))
-        .await
-        .unwrap();
-    let todo: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_toggle_todo_html(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Toggle me"}"#).await;
     assert!(!todo.completed);
 
-    // Toggle via HTML endpoint
-    let res = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri(&format!("/todos/{}/toggle", todo.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let body = body_string(res).await;
+    let res = app.post(format!("/todos/{}/toggle", todo.id)).await;
+    res.assert_ok();
+    let body = res.text();
     assert!(
         body.contains("Toggle me"),
         "Response should contain the todo title"
@@ -477,150 +331,85 @@ async fn test_toggle_todo_html() {
     );
 }
 
-#[tokio::test]
-async fn test_delete_todo_html() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_toggle_nonexistent_todo_html(app: Application) {
+    let res = app.post("/todos/999/toggle").await;
+    res.assert_not_found();
+    assert_eq!(body_error(&res), "not found");
+}
 
-    // Create todo via JSON API
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Delete me html"}"#),
-        ))
-        .await
-        .unwrap();
-    let todo: Todo = body_json(res).await;
+#[laravel::test]
+async fn test_delete_todo_html(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Delete me html"}"#).await;
 
-    // Delete via HTML endpoint
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri(&format!("/todos/{}/delete", todo.id))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    let res = app.post(format!("/todos/{}/delete", todo.id)).await;
+    res.assert_ok();
+    assert!(res.text().is_empty(), "Response body should be empty");
 
-    // Verify todo is deleted via JSON API
-    let res = app
-        .oneshot(json_request(Method::GET, "/todos", None))
-        .await
-        .unwrap();
-    let todos: Vec<Todo> = body_json(res).await;
     assert!(
-        todos.is_empty(),
+        list_todos(&app).await.is_empty(),
         "Todo should be deleted after HTML delete endpoint"
     );
 }
 
+#[laravel::test]
+async fn test_delete_nonexistent_todo_html(app: Application) {
+    let res = app.post("/todos/999/delete").await;
+    res.assert_not_found();
+    assert_eq!(body_error(&res), "not found");
+}
+
 // ---- Structured Error Response Tests ----
 
-#[tokio::test]
-async fn test_create_invalid_json_returns_400_json() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"not_a_field": 123}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let error_msg = body_error(res).await;
-    assert!(!error_msg.is_empty(), "Error message should not be empty");
+#[laravel::test]
+async fn test_create_invalid_json_returns_400_json(app: Application) {
+    let res = post_json(&app, "/todos", r#"{"not_a_field": 123}"#).await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
 }
 
-#[tokio::test]
-async fn test_create_malformed_json_returns_400_json() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(Method::POST, "/todos", Some(r#"{invalid"#)))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let error_msg = body_error(res).await;
-    assert!(!error_msg.is_empty(), "Error message should not be empty");
+#[laravel::test]
+async fn test_create_malformed_json_returns_400_json(app: Application) {
+    let res = post_json(&app, "/todos", r#"{invalid"#).await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
 }
 
-#[tokio::test]
-async fn test_update_nonexistent_returns_404_json() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            "/todos/999",
-            Some(r#"{"title":"Nope"}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
-    let error_msg = body_error(res).await;
-    assert_eq!(error_msg, "not found");
+#[laravel::test]
+async fn test_update_nonexistent_returns_404_json(app: Application) {
+    let res = patch_json(&app, "/todos/999", r#"{"title":"Nope"}"#).await;
+    res.assert_not_found();
+    assert_eq!(body_error(&res), "not found");
 }
 
-#[tokio::test]
-async fn test_delete_nonexistent_returns_404_json() {
-    let app = test_app().await;
-    let res = app
-        .oneshot(json_request(Method::DELETE, "/todos/999", None))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
-    let error_msg = body_error(res).await;
-    assert_eq!(error_msg, "not found");
+#[laravel::test]
+async fn test_delete_nonexistent_returns_404_json(app: Application) {
+    let res = app.delete("/todos/999").await;
+    res.assert_not_found();
+    assert_eq!(body_error(&res), "not found");
 }
 
-#[tokio::test]
-async fn test_db_error_returns_500_json() {
-    let pool = SqlitePool::connect("sqlite::memory:")
-        .await
-        .expect("Failed to connect");
-    setup_db(&pool).await;
-    let router = app(pool.clone());
-    pool.close().await;
-
-    let res = router
-        .oneshot(json_request(Method::GET, "/todos", None))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    let error_msg = body_error(res).await;
-    assert_eq!(error_msg, "internal server error");
+#[laravel::test(app = app::testing::with_unreachable_database)]
+async fn test_db_error_returns_500_json(app: Application) {
+    let res = app.get("/todos").await;
+    res.assert_status(500);
+    assert_eq!(body_error(&res), "internal server error");
 }
 
-#[tokio::test]
-async fn test_update_invalid_json_returns_400_json() {
-    let app = test_app().await;
+#[laravel::test]
+async fn test_update_invalid_json_returns_400_json(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Test"}"#).await;
 
-    // Create a todo first
-    let res = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/todos",
-            Some(r#"{"title":"Test"}"#),
-        ))
-        .await
-        .unwrap();
-    let todo: Todo = body_json(res).await;
-
-    // Send invalid JSON to update
-    let res = app
-        .oneshot(json_request(
-            Method::PATCH,
-            &format!("/todos/{}", todo.id),
-            Some(r#"{bad json"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let error_msg = body_error(res).await;
-    assert!(!error_msg.is_empty(), "Error message should not be empty");
+    let res = patch_json(&app, &format!("/todos/{}", todo.id), r#"{bad json"#).await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
 }

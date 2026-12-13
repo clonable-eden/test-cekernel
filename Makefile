@@ -2,7 +2,7 @@ DEVCONTAINER = pnpm exec devcontainer
 WORKSPACE = --workspace-folder .
 DEV = $(DEVCONTAINER) exec $(WORKSPACE) make -f dev.mk
 
-.PHONY: help setup up down rebuild fmt lint check ci test build run stop clean port shell exec
+.PHONY: help setup up down rebuild fmt lint check ci test build migrate run stop clean port shell exec
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -42,6 +42,9 @@ test: up ## Run tests (delegates to dev.mk)
 
 build: up ## Build (delegates to dev.mk)
 	$(DEV) build
+
+migrate: up ## Run pending database migrations (delegates to dev.mk)
+	$(DEV) migrate
 
 run: up ## Start server in background (delegates to dev.mk)
 	@CONTAINER=$$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)"); \

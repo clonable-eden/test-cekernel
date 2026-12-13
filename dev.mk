@@ -1,6 +1,6 @@
 PORT ?= 3000
 
-.PHONY: help fmt fmt-check lint check ci test build build-release run stop clean
+.PHONY: help fmt fmt-check lint check ci test build build-release migrate run stop clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -27,8 +27,14 @@ build: ## Build the project
 build-release: ## Build in release mode
 	cargo build --release
 
-run: ## Start server in background
-	@cargo run &
+.env:
+	cp .env.example .env
+
+migrate: .env ## Run pending database migrations
+	cargo run -- migrate
+
+run: migrate ## Start server in background
+	@SERVER_PORT=$(PORT) cargo run &
 	@echo "Server starting on http://0.0.0.0:$(PORT)/todos"
 
 stop: ## Stop the running server
