@@ -19,6 +19,8 @@ make port    # サーバーのホスト側ポートを表示
 
 全ターゲットの一覧は `make help` で確認できる。
 
+- `make help` で target の一覧を確認できます
+
 ## API
 
 ### HTML/HTMX エンドポイント
