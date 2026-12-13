@@ -49,6 +49,8 @@ TDD アプローチで開発する。
 3. **REFACTOR**: リファクタ → `make check` で全チェック
 4. **PR前**: `make ci` で CI 再現確認
 
+- コンソールコマンドは `cargo run -- <command>` で実行できます
+
 ## Project Structure
 
 ```
