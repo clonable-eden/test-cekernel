@@ -1,6 +1,8 @@
 DEVCONTAINER = pnpm exec devcontainer
 WORKSPACE = --workspace-folder .
 DEV = $(DEVCONTAINER) exec $(WORKSPACE) make -f dev.mk
+APP_PORT = 3000
+PORT ?= $(APP_PORT)
 
 .PHONY: help setup up down rebuild fmt lint check ci test build migrate run stop clean port shell exec
 
@@ -46,11 +48,15 @@ build: up ## Build (delegates to dev.mk)
 migrate: up ## Run pending database migrations (delegates to dev.mk)
 	$(DEV) migrate
 
-run: up ## Start server in background (delegates to dev.mk)
+run: up ## Start server in background (usage: make run [PORT=3000])
 	@CONTAINER=$$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)"); \
-	docker exec -d -w /workspaces/$$(basename $$(pwd)) $$CONTAINER make -f dev.mk run
-	@PORT=$$(docker port $$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)") 3000 2>/dev/null | head -1); \
-	echo "Server starting on http://$$PORT/todos"
+	docker exec -d -w /workspaces/$$(basename $$(pwd)) $$CONTAINER make -f dev.mk run PORT=$(PORT)
+ifeq ($(PORT),$(APP_PORT))
+	@HOST_PORT=$$(docker port $$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)") $(APP_PORT) 2>/dev/null | head -1); \
+	echo "Server starting on http://$$HOST_PORT/todos"
+else
+	@echo "Server starting on port $(PORT) inside the container (only $(APP_PORT) is published to the host)"
+endif
 
 stop: up ## Stop the running server (delegates to dev.mk)
 	$(DEV) stop
@@ -59,7 +65,7 @@ clean: up ## Remove build artifacts (delegates to dev.mk)
 	$(DEV) clean
 
 port: ## Show the host port mapped to the server
-	@docker port $$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)") 3000 2>/dev/null || echo "Container not running"
+	@docker port $$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)") $(APP_PORT) 2>/dev/null || echo "Container not running"
 
 shell: up ## Open a shell inside devcontainer
 	@CONTAINER=$$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)"); \
