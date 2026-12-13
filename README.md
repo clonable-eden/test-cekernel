@@ -76,7 +76,7 @@ resources/views/todos/
   item.html             — TODO アイテム部分 view
 tests/
   api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
-  tracing.rs            — tracing 出力検証
+  tracing.rs            — tracing 出力検証（subscriber を設定するため別テストバイナリ）
 .env.example            — 開発用の環境変数（`.env` の雛形）
 dev.mk                  — 開発用 Makefile インクルード
 renovate.json           — Renovate 設定（依存自動更新）
