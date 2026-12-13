@@ -42,6 +42,8 @@ make port    # サーバーのホスト側ポートを表示
 | PATCH | /todos/{id} | 更新 (`{"title": "...", "content": "...", "completed": true}`) |
 | DELETE | /todos/{id} | 削除 |
 
+`POST /todos` / `PATCH /todos/{id}` は `Content-Type: application/json`（`; charset=utf-8` などのパラメータ付きも可）が必要。ヘッダーが無い、または別の値の場合は `400 {"error": "..."}` を返す。
+
 ## Development
 
 TDD アプローチで開発する。

@@ -429,3 +429,93 @@ async fn test_update_invalid_json_returns_400_json(app: Application) {
         "Error message should not be empty"
     );
 }
+
+// ---- Content-Type Tests ----
+
+#[laravel::test]
+async fn test_create_without_content_type_returns_400_json(app: Application) {
+    let res = app
+        .post("/todos")
+        .body(r#"{"title":"No header"}"#.to_string())
+        .await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
+    assert!(list_todos(&app).await.is_empty());
+}
+
+#[laravel::test]
+async fn test_create_with_non_json_content_type_returns_400_json(app: Application) {
+    let res = app
+        .post("/todos")
+        .header("content-type", "text/plain")
+        .body(r#"{"title":"Plain text"}"#.to_string())
+        .await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
+    assert!(list_todos(&app).await.is_empty());
+}
+
+#[laravel::test]
+async fn test_create_with_content_type_parameter_is_accepted(app: Application) {
+    let res = app
+        .post("/todos")
+        .header("content-type", "application/json; charset=utf-8")
+        .body(r#"{"title":"With charset"}"#.to_string())
+        .await;
+    res.assert_status(201);
+    let todo: Todo = body_json(&res);
+    assert_eq!(todo.title, "With charset");
+}
+
+#[laravel::test]
+async fn test_update_without_content_type_returns_400_json(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Original"}"#).await;
+
+    let res = app
+        .patch(&format!("/todos/{}", todo.id))
+        .body(r#"{"title":"Changed"}"#.to_string())
+        .await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
+    assert_eq!(list_todos(&app).await[0].title, "Original");
+}
+
+#[laravel::test]
+async fn test_update_with_non_json_content_type_returns_400_json(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Original"}"#).await;
+
+    let res = app
+        .patch(&format!("/todos/{}", todo.id))
+        .header("content-type", "text/plain")
+        .body(r#"{"title":"Changed"}"#.to_string())
+        .await;
+    res.assert_bad_request();
+    assert!(
+        !body_error(&res).is_empty(),
+        "Error message should not be empty"
+    );
+    assert_eq!(list_todos(&app).await[0].title, "Original");
+}
+
+#[laravel::test]
+async fn test_update_with_content_type_parameter_is_accepted(app: Application) {
+    let todo = create_todo(&app, r#"{"title":"Original"}"#).await;
+
+    let res = app
+        .patch(&format!("/todos/{}", todo.id))
+        .header("content-type", "application/json; charset=utf-8")
+        .body(r#"{"title":"Changed"}"#.to_string())
+        .await;
+    res.assert_ok();
+    let updated: Todo = body_json(&res);
+    assert_eq!(updated.title, "Changed");
+}
