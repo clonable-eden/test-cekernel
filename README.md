@@ -9,11 +9,13 @@
 ```bash
 make setup   # pnpm install (devcontainer CLI)
 make up      # devcontainer 起動
-make run     # マイグレーション実行 → サーバー起動
+make run     # マイグレーション実行 → サーバー起動 (PORT=... でポート指定可)
 make port    # サーバーのホスト側ポートを表示
 ```
 
 `make run` は `.env` が無ければ `.env.example` から作る。`.env` が無いまま起動すると `APP_ENV=production` 扱いになり、`APP_URL` 以外の Host へのリクエストが `400` になる。
+
+`make run PORT=4000` のように指定したポートは `.env` の `SERVER_PORT` より優先される。ホストに公開されるのはコンテナの 3000 のみなので、3000 以外はコンテナ内（`make shell`）からアクセスする。
 
 ## Make Targets
 
@@ -79,6 +81,7 @@ resources/views/todos/
 tests/
   api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
   tracing.rs            — tracing 出力検証（subscriber を設定するため別テストバイナリ）
+  server_port.rs        — SERVER_PORT の優先順位・make run PORT=... の引き渡し検証
 .env.example            — 開発用の環境変数（`.env` の雛形）
 dev.mk                  — 開発用 Makefile インクルード
 renovate.json           — Renovate 設定（依存自動更新）

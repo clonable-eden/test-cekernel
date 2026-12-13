@@ -23,7 +23,7 @@ make ci        # CI 再現 (fmt --check → clippy → test → build --release)
 make test      # コンテナ内で cargo test
 make build     # コンテナ内で cargo build
 make migrate   # コンテナ内でマイグレーション実行
-make run       # マイグレーション実行 → サーバーをバックグラウンドで起動
+make run       # マイグレーション実行 → サーバーをバックグラウンドで起動 (PORT=... でポート指定可)
 make stop      # 実行中のサーバーを停止
 make clean     # ビルド成果物を削除
 make port      # サーバーのホスト側ポートを表示
@@ -62,9 +62,9 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 - **エラー**: `src/errors.rs` — `AppError`（NotFound/BadRequest/Internal）, `ErrorResponse`。ハンドラは `Result<T, AppError>` を返し、`{"error": "..."}` で応答する
 - **View**: `resources/views/todos/` — Jinja テンプレート（`index.html`, `item.html`）。実行時にファイルから読むので、バイナリと一緒に配置する
 - **DB**: SQLite ファイル (`todos.db`)。コンテナ内でのみ存在し、gitignore済み。接続設定は `src/config/database.rs`、スキーマは `database/migrations/`。マイグレーションは `make migrate`（`make run` が先に実行する）
-- **環境変数**: `.env`（gitignore済み、`dev.mk` が `.env.example` から作る）。`.env` が無いと `APP_ENV=production` 扱いになり、`APP_URL` 以外の Host へのリクエストが `400` になる。ポートは `SERVER_PORT`（`make run PORT=...` で指定可）
+- **環境変数**: `.env`（gitignore済み、`dev.mk` が `.env.example` から作る）。`.env` が無いと `APP_ENV=production` 扱いになり、`APP_URL` 以外の Host へのリクエストが `400` になる。ポートは `SERVER_PORT`。プロセスの環境変数が `.env` より優先されるので、`make run PORT=...` で `.env` の値を上書きできる。ホストに公開されるのはコンテナの 3000 のみ（`appPort`）なので、3000 以外を指定するとコンテナ内からしかアクセスできない
 - **トレーシング**: フレームワークが `tracing` でリクエストログ（`laravel::request`、`local` 環境では info）を出力する。ハンドラの 500 エラーは `AppError::internal` が `tracing::error!` で記録する
-- **テスト**: `tests/api.rs` — インテグレーションテスト（REST API・HTMLレスポンス・エラー応答）。`tests/tracing.rs` — tracing出力検証。tracing の callsite interest はプロセス全体で共有されるため、subscriber を設定するテストは `tests/api.rs` に混ぜず別テストバイナリに置く。いずれも `sqlite::memory:` を使うためDBファイル不要（`src/testing.rs`）。テストごとに DB が分離されるが、auto-increment の値はテスト間で保証されないので固定の id を assert しない
+- **テスト**: `tests/api.rs` — インテグレーションテスト（REST API・HTMLレスポンス・エラー応答）。`tests/tracing.rs` — tracing出力検証。`tests/server_port.rs` — `SERVER_PORT` の優先順位（バイナリを起動して確認）と `make run PORT=...` の引き渡し。tracing の callsite interest はプロセス全体で共有されるため、subscriber を設定するテストは `tests/api.rs` に混ぜず別テストバイナリに置く。`tests/api.rs` / `tests/tracing.rs` は `sqlite::memory:` を使うためDBファイル不要（`src/testing.rs`）。テストごとに DB が分離されるが、auto-increment の値はテスト間で保証されないので固定の id を assert しない
 - **CI**: GitHub Actions（`ci.yml`）— path-filtering（`changes` ジョブ）→ fmt → clippy → test → build → `cargo-audit`（`gate` ジョブで集約）。`verify-lockfile.yml` が `gh actions-lock --verify` で `actions.lock` を検証する
 - **Actions lockfile**: `.github/workflows/actions.lock` に全 action の commit を固定（`uses:` はタグ参照）。`uses:` を変更したら `gh actions-lock` で再生成し一緒にコミットする。Renovate は action 更新時に lockfile を自動再生成する。`verify-lockfile.yml` の `gh-actions-lock` extension バージョン（`--pin`）は `renovate.json` の regex custom manager で追従し、automerge 対象外（手動確認してマージ）
 
