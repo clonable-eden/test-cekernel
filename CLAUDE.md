@@ -97,3 +97,4 @@ make up → TDD サイクル (RED → GREEN → REFACTOR) → make ci → PR作�
 - REST API の JSON body は `Bytes` で受けて自前で parse する（`Request` で受けるとフレームワークが HTML の 400 を返すため）
 - テストは `#[laravel::test]` + `laravel::testing::prelude::*` の test client（`app.get(...)`, `app.post(...)`）でルーターに直接リクエストを送る（HTTPサーバー不要）。DB 障害のテストは `#[laravel::test(app = app::testing::with_unreachable_database)]`
 - スキーマ変更は `database/migrations/` に新しいファイルを追加する（実行済みのマイグレーションは書き換えない）
+- テストは `make test` で実行します
