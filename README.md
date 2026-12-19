@@ -17,6 +17,8 @@ make port    # サーバーのホスト側ポートを表示
 
 `make run PORT=4000` のように指定したポートは `.env` の `SERVER_PORT` より優先される。ホストに公開されるのはコンテナの 3000 のみなので、3000 以外はコンテナ内（`make shell`）からアクセスする。
 
+devcontainer の起動に失敗したときは、まず `make down` で削除してから `make up` で起動し直す。
+
 ## Make Targets
 
 全ターゲットの一覧は `make help` で確認できる。
