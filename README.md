@@ -50,7 +50,7 @@ make port    # サーバーのホスト側ポートを表示
 
 TDD アプローチで開発する。
 
-1. **RED**: テストを書く → `make test` で失敗を確認
+1. **RED**: テストを書く → `make test` で失敗を確認（`make test ARGS="--test api"` のように `cargo test` の引数を渡して対象を絞れる）
 2. **GREEN**: 最小限の実装 → `make test` でパス
 3. **REFACTOR**: リファクタ → `make check` で全チェック
 4. **PR前**: `make ci` で CI 再現確認
@@ -82,6 +82,7 @@ tests/
   api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
   tracing.rs            — tracing 出力検証（subscriber を設定するため別テストバイナリ）
   server_port.rs        — SERVER_PORT の優先順位・make run PORT=... の引き渡し検証
+  makefile.rs           — make test ARGS=... の引き渡し検証
 .env.example            — 開発用の環境変数（`.env` の雛形）
 dev.mk                  — 開発用 Makefile インクルード
 renovate.json           — Renovate 設定（依存自動更新）

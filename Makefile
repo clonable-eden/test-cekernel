@@ -71,5 +71,5 @@ shell: up ## Open a shell inside devcontainer
 	@CONTAINER=$$(docker ps -q --filter "label=devcontainer.local_folder=$$(pwd)"); \
 	docker exec -it -w /workspaces/$$(basename $$(pwd)) $$CONTAINER bash
 
-exec: up ## Run arbitrary command (usage: make exec CMD="cargo clippy")
+exec: up ## Run arbitrary command (usage: make exec CMD="cargo clippy"; write $$ for a literal $)
 	$(DEVCONTAINER) exec $(WORKSPACE) $(CMD)
