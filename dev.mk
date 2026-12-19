@@ -1,4 +1,5 @@
 PORT ?= 3000
+SERVER_LOG ?= server.log
 
 .PHONY: help fmt fmt-check lint check ci test build build-release migrate run stop clean
 
@@ -34,8 +35,8 @@ migrate: .env ## Run pending database migrations
 	cargo run -- migrate
 
 run: migrate ## Start server in background
-	@SERVER_PORT=$(PORT) cargo run &
-	@echo "Server starting on http://0.0.0.0:$(PORT)/todos"
+	@SERVER_PORT=$(PORT) cargo run > $(SERVER_LOG) 2>&1 < /dev/null &
+	@echo "Server starting on http://0.0.0.0:$(PORT)/todos (log: $(SERVER_LOG))"
 
 stop: ## Stop the running server
 	@pkill -x test-cekernel && echo "Server stopped" || echo "Server not running"

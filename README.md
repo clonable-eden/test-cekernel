@@ -81,7 +81,7 @@ resources/views/todos/
 tests/
   api.rs                — インテグレーションテスト（REST API・HTML・エラー応答）
   tracing.rs            — tracing 出力検証（subscriber を設定するため別テストバイナリ）
-  server_port.rs        — SERVER_PORT の優先順位・make run PORT=... の引き渡し検証
+  server_port.rs        — SERVER_PORT の優先順位・make run PORT=... の引き渡し・make run の出力切り離し検証
   makefile.rs           — make test ARGS=... の引き渡し検証
 .env.example            — 開発用の環境変数（`.env` の雛形）
 dev.mk                  — 開発用 Makefile インクルード
