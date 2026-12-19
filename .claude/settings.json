@@ -12,6 +12,9 @@
       "Bash(rm -rf /*)",
       "Bash(shutdown *)",
       "Bash(reboot *)"
+    ],
+    "ask": [
+      "Bash(touch /tmp/cekernel-blocked-probe*)"
     ]
   }
 }
