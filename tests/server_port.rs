@@ -77,6 +77,82 @@ fn process_server_port_takes_precedence_over_dotenv() {
     );
 }
 
+struct FakeServer {
+    dir: PathBuf,
+}
+
+impl FakeServer {
+    fn pid_file(&self) -> PathBuf {
+        self.dir.join("server.pid")
+    }
+}
+
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !self.pid_file().exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Ok(pid) = std::fs::read_to_string(self.pid_file()) {
+            let _ = Command::new("kill").arg(pid.trim()).status();
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn dev_mk_run_does_not_hold_the_callers_pipe() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("test-cekernel-run-{}", std::process::id()));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(dir.join(".env"), "APP_ENV=local\n").unwrap();
+    let fake_cargo = bin.join("cargo");
+    std::fs::write(
+        &fake_cargo,
+        "#!/bin/sh\nif [ \"$2\" = \"--\" ]; then exit 0; fi\necho $$ > server.pid\necho fake server output\nexec sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_server = FakeServer { dir };
+
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let dev_mk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dev.mk");
+    let mut make = Command::new("sh")
+        .current_dir(&fake_server.dir)
+        .env("PATH", path)
+        .args(["-c", "make -f \"$0\" run 2>&1"])
+        .arg(&dev_mk)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut stdout = make.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = String::new();
+        let _ = stdout.read_to_string(&mut output);
+        let _ = tx.send(output);
+    });
+
+    let output = rx.recv_timeout(Duration::from_secs(10)).expect(
+        "`make -f dev.mk run 2>&1 | ...` should reach EOF while the server keeps running",
+    );
+    let _ = make.wait();
+
+    assert!(
+        output.contains("Server starting on"),
+        "`make -f dev.mk run` should still print the start message, got:\n{output}"
+    );
+}
+
 #[test]
 fn host_make_run_passes_port_to_dev_mk() {
     let output = Command::new("make")
