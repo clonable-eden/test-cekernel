@@ -6,6 +6,7 @@ fn dry_run(args: &[&str]) -> Vec<String> {
         .env_remove("MAKEFLAGS")
         .env_remove("MFLAGS")
         .env_remove("MAKELEVEL")
+        .env_remove("ARGS")
         .arg("-n")
         .args(args)
         .output()

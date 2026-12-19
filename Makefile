@@ -39,8 +39,8 @@ check: up ## Full check: format → lint → test (delegates to dev.mk)
 ci: up ## Reproduce CI locally (delegates to dev.mk)
 	$(DEV) ci
 
-test: up ## Run tests (delegates to dev.mk)
-	$(DEV) test
+test: up ## Run tests (usage: make test [ARGS="--test api"])
+	$(DEV) test$(if $(ARGS), ARGS="$(ARGS)")
 
 build: up ## Build (delegates to dev.mk)
 	$(DEV) build
