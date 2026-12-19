@@ -142,9 +142,9 @@ fn dev_mk_run_does_not_hold_the_callers_pipe() {
         let _ = tx.send(output);
     });
 
-    let output = rx.recv_timeout(Duration::from_secs(10)).expect(
-        "`make -f dev.mk run 2>&1 | ...` should reach EOF while the server keeps running",
-    );
+    let output = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("`make -f dev.mk run 2>&1 | ...` should reach EOF while the server keeps running");
     let _ = make.wait();
 
     assert!(
