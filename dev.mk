@@ -19,8 +19,8 @@ check: fmt lint test ## Full check (format → lint → test)
 
 ci: fmt-check lint test build-release ## Reproduce CI locally (no auto-fix)
 
-test: ## Run tests
-	cargo test
+test: ## Run tests (usage: make -f dev.mk test [ARGS="--test api"])
+	cargo test$(if $(ARGS), $(ARGS))
 
 build: ## Build the project
 	cargo build
