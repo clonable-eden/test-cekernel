@@ -9,7 +9,7 @@ rust-version = "1.99"
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.3", default-features = false, features = ["minijinja", "database-sqlite"] }
+laravel-rust = { version = "0.4", default-features = false, features = ["minijinja", "database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
