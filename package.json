@@ -1,6 +1,6 @@
 {
   "private": true,
-  "packageManager": "pnpm@12.30.1",
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
     "@devcontainers/cli": "0.93.0"
   }
